@@ -6,30 +6,24 @@ draws in its Electron window, rendered in your shell, for as many servers as you
 point at. No runtime dependencies: Node 24 and ANSI only.
 
 ```
-✴ Strata CLI  ·  1 server  ·  refresh 0.5s  ·  theme dark  ·  ./strata.json
-╭─ ▸ ✴ Home · ● idle 25ms ───────────────────────────────────────────────────────────────╮
-│ http://127.0.0.1:8080  ·  qwen3.8-flash-next                                           │
-│            z   srv-1    ● idle                                                         │
-│     _   _        Waiting for a request                                                 │
-│    | | | |       last: 263 tokens at 36.1 tok/s                                        │
-│    | |_| |       ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │
-│   /       \      refresh 0.5 s · key config                                            │
-│  |  -   -  |                                                                           │
-│  |    x    |                                                                           │
-│   \_______/                                                                            │
-│   Speed  36.1 t/s ▁▁▁▅▆▇██▇▇      PCIe   Gen3 x16 · … ▁▅▅▁▁▅▁▁▁▃                       │
-│   GPU 0  Tesla P40                 ░░░░░░░░░░░░░░░░░░░  0% · 21.9/23 GB · 62 °C · 52 W │
-│   GPU 1  RTX 4070                  ░░░░░░░░░░░░░░░░░░░  0% · 11.8/12 GB · 46 °C · 24 W │
-│   CPU    60 % ▁▁▁▂▅▅▅▆▅▅          Disk   105 MB/s · … ▇██▃▁▁▁▁▁▁                       │
-│   Ctx  14%  ███████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  18,191 / 128k           │
-│   Cache 10,918 experts · 13.3 GB    RAM 20.3 / 31 GB     ███████░░░                    │
-│   Last 04:39:58 PM  Done · 17,928 in / 15,630 reused / 263 out · 36.1 t/s              │
-╰────────────────────────────────────────────────────────────────────────────────────────╯
+✹ Strata CLI  ·  1 server  ·  refresh 1.0s  ·  theme dark  ·  ./strata.json                 16:39:58
+╭─ ▸ ✹ Home · ● idle 25ms ─────────────────────────────────────────────────────────────────────────╮
+│ http://127.0.0.1:8080  ·  qwen3.8-flash-next                                                z    │
+│ Waiting for a request  srv-1 · refresh 1s · key config                                _   _      │
+│ last: 263 tokens at 36.1 tok/s                           ░░░░░░░░░░░░░░░░░░░░░░░░    | | | |     │
+│   Speed  36.1 t/s ▁▁▁▅▆▇██▇▇      GPU    100 % ██▇███████                            | |_| |     │
+│   VRAM   22.1 / 23 GB ██████████  Temp   54 °C ▅▅▅▅▅▅▅▅▅▅                           /       \    │
+│   Power  157 W █▆█▆▆▇▆▆▆▆         PCIe   Gen3 x16 · … ▁▅▅▁▁▅▁▁▁▃                   |  -   -  |   │
+│   CPU    60 % ▁▁▁▂▅▅▅▆▅▅          Disk   105 MB/s · … ▇██▃▁▁▁▁▁▁                   |    x    |   │
+│   Ctx  14%  ██████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  18,191 / 128k             \_______/    │
+│   Cache 10,918 experts · 13.3 GB    RAM 20.3 / 31 GB     ███████░░░                              │
+│   Last 04:39:58 PM  Done · 17,928 in / 15,630 reused / 263 out · 36.1 t/s                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
 q quit · space refresh · c compact · d theme · m mascot · 1-9 focus · ↑/↓ select
 ```
 
-Two GPUs in one server, so the GPU %/VRAM/Temp/Power cards become one row per
-slot — the `GPU 0` / `GPU 1` pair above. The panel grows to fit both GPUs. See [Multi-GPU](#multi-gpu).
+Three single- or dual-GPU servers fit in full cards in a terminal at least
+38 rows tall. The header shows the local time in 24-hour format.
 
 ## Contents
 
@@ -173,14 +167,13 @@ Keys in the live view: `q` quit · `space` refresh now · `c` compact · `d` the
 
 ### Bunny mascot
 
-The expanded panel shows a head-only ASCII bunny beside the server status.
+At 95 columns or wider, the expanded panel shows a head-only ASCII bunny beside
+the metrics. Narrower cards and compact strips show a small face by the state.
 Idle uses sleepy eyes, a gently drifting `z`, and occasional open eyes. Reading,
 generating, queued, and error states have distinct eyes and accessories; the
 rounded head and small `x` mouth stay fixed so animation never shifts the panel.
-The head has seven rows plus one accessory row. Hide it with `m` or
-`--no-mascot` to return to the shorter five-row status area. Panels collapse to
-compact strips when they would exceed the terminal height, including with one
-server. Compact strips keep a small face beside the state label.
+Hide the mascot with `m` or `--no-mascot`. Panels collapse to compact strips
+when they would exceed the terminal height, including with one server.
 
 ### Multi-GPU
 
@@ -196,9 +189,9 @@ payload only carries server-wide PCIe fields (see issue #4 for per-GPU PCIe).
 │   CPU    0 % ▁▁▁▁▁▁▁▁▁▁           Disk   0.0 MB/s · … ▁▁▁▁▁▁▁▁▁▁                       │
 ```
 
-With the bunny visible, the panel is `16 + N` rows, so a tall multi-GPU view
-collapses to the compact strip (which badges a multi-GPU server as `GPU 0% ×2`) before it would scroll.
-Boxes span the full terminal width.
+Single- and dual-GPU cards use 12 rows. Each GPU beyond the second adds one
+row. The compact strip includes the GPU count (for example, `GPU 0% ×2`).
+Cards span the full terminal width.
 
 ### Colors
 
@@ -348,9 +341,10 @@ from the widget's fixture) and asserts that every drawn line fits the requested
 terminal width, that every escape `paint()` emits is a foreground code rather
 than conceal or background, that color and the ASCII fallback change no line
 geometry, that an ascii frame holds no byte above U+007F, and that every mascot
-frame is the same size. The multi-GPU cases check the `16 + N` row height, the
-collapse to the compact strip, and per-slot PCIe. Nothing needs a server or a
-TTY.
+frame is the same size. The multi-GPU cases check the extra GPU rows, the
+collapse to the compact strip, and per-slot PCIe. The frame tests also check
+that three cards fit in 38 rows and the clock stays right-aligned. Nothing
+needs a server or a TTY.
 
 Against a live server:
 
