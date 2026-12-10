@@ -5,14 +5,14 @@ const f = require("./format.js");
 const mascot = require("./mascot.js");
 const { derive } = require("./derive.js");
 
-const STATUS_ROWS = 5;
-const PANEL_ROWS = 10 + mascot.H; // single-GPU panel, borders included
-// Multi-GPU panels replace four metric rows with two rows plus one per GPU.
-// Without the mascot, only the five status rows need space.
-function panelRows(payload, mascotOn = true) {
+const PANEL_ROWS = 12; // single-GPU panel, borders included
+const MIN_PANEL_WIDTH = 40;
+const MASCOT_WIDTH = mascot.W + 1;
+const MIN_SIDEBAR_WIDTH = 80 + MASCOT_WIDTH;
+
+function panelRows(payload) {
   const n = derive(payload).gpus.length;
-  const statusRows = mascotOn ? mascot.H : STATUS_ROWS;
-  return statusRows + (n > 0 ? 8 + n : 10);
+  return n > 0 ? PANEL_ROWS - 2 + n : PANEL_ROWS;
 }
 
 // GPU names arrive as marketing strings ("NVIDIA GeForce RTX 4070"); the row
@@ -36,12 +36,6 @@ function top(label, iw, pal, color) {
 
 function bottom(iw, pal, color) {
   return f.paint(`╰${"─".repeat(iw - 2)}╯`, pal.border, color);
-}
-
-function row(text, iw, pal, color) {
-  return f.paint("│ ", pal.border, color)
-    + f.truncate(f.pad(text, iw - 4), iw - 4)
-    + f.paint(" │", pal.border, color);
 }
 
 function stateTag(state, pal, color) {
@@ -72,43 +66,45 @@ function metricCellWidth(iw) {
   return Math.min(30, Math.floor((iw - 8) / 2));
 }
 
-function metricRow(a, b, iw, pal, color) {
-  const half = metricCellWidth(iw);
-  return row(`  ${f.pad(a, half)}  ${b}`, iw, pal, color);
+function metricRow(a, b, cellW) {
+  return `  ${f.pad(a, cellW)}  ${b}`;
 }
 
 // One expanded panel for one server.
-function panel(entry, { iw, pal, color, tick, mascotOn, ascii }) {
+function panel(entry, { iw: panelWidth, pal, color, tick, mascotOn, ascii }) {
   const { server, payload, focused } = entry;
   const d = derive(payload);
-  const lines = [];
+  // Use spare columns for the bunny so it adds no rows to the card.
+  const art = mascotOn && panelWidth >= MIN_SIDEBAR_WIDTH ? mascot.frame(d.state, tick, ascii) : null;
+  const iw = art ? panelWidth - MASCOT_WIDTH : panelWidth;
+  const role = f.STATE_ROLE[d.state] || "muted";
   const latency = payload?.latencyMs != null ? ` ${payload.latencyMs}ms` : "";
   const mark = mascot.burst(tick);
   const tag = stateTag(d.state, pal, color);
-  lines.push(top(`${focused ? "▸" : " "} ${mark} ${f.truncate(server.name, 24)} · ${tag}${latency}`, iw, pal, color));
+  const face = mascotOn && !art ? ` ${f.paint(mascot.inline(d.state, ascii), pal[role], color)}` : "";
+  const lines = [top(`${focused ? "▸" : " "} ${mark} ${f.truncate(server.name, 24)} · ${tag}${latency}${face}`, panelWidth, pal, color)];
+  const border = f.paint("│ ", pal.border, color);
+  const end = f.paint(" │", pal.border, color);
+  function addRow(text) {
+    const artRow = art ? ` ${f.paint(f.pad(art[lines.length - 1] ?? "", mascot.W), pal[role], color)}` : "";
+    lines.push(border + f.pad(f.truncate(text, iw - 4), iw - 4) + artRow + end);
+  }
   // The url and the model share the row exactly: a fixed 40-cell url plus a
   // model truncated to iw-46 overflowed the inner width on a narrow panel.
   const urlW = Math.max(10, Math.min(40, iw - 19));
   const modelW = Math.max(8, iw - 4 - 5 - urlW);
-  lines.push(row(`${f.paint(f.truncate(server.url, urlW), pal.muted, color)}  ·  ${f.truncate(d.model, modelW)}`, iw, pal, color));
+  addRow(`${f.paint(f.truncate(server.url, urlW), pal.muted, color)}  ·  ${f.truncate(d.model, modelW)}`);
 
-  const art = mascotOn ? mascot.frame(d.state, tick, ascii) : null;
-  const side = [
-    `${f.paint(f.pad(server.id, 8), pal.muted, color)} ${tag}`,
-    `  ${f.bold(f.truncate(d.label, iw - mascot.W - 7), color)}`,
-    `  ${f.paint(f.truncate(d.detail, iw - mascot.W - 7), pal.muted, color)}`,
-    `  ${f.rampBar(d.pct / 100, { cells: Math.max(8, iw - mascot.W - 7), ascii, pal, color })}`,
-    `  ${f.paint(`refresh ${f.pad(String(Math.round(server.refreshMs / 100) / 10), 4)}s · key ${server.keySource}`, pal.muted, color)}`,
-  ];
-  const inner = iw - mascot.W - 5; // the cell beside the art, borders excluded
-  for (let i = 0; i < (mascotOn ? mascot.H : STATUS_ROWS); i++) {
-    const head = mascotOn ? f.paint(art[i], pal[f.STATE_ROLE[d.state] || "muted"], color) : " ".repeat(mascot.W);
-    // pad after truncate, so the right border lands on the same column as every
-    // other row no matter how short this line's text is.
-    lines.push(f.paint("│ ", pal.border, color)
-      + `${head} ${f.pad(f.truncate(side[i] ?? "", inner), inner)}`
-      + f.paint(" │", pal.border, color));
-  }
+  const inner = iw - 4;
+  const label = f.bold(f.truncate(d.label, inner), color);
+  const serverInfo = `${server.id} · refresh ${Math.round(server.refreshMs / 100) / 10}s · key ${server.keySource}`;
+  const infoWidth = inner - f.width(label) - 2;
+  addRow(infoWidth >= 8 ? `${label}  ${f.paint(f.truncate(serverInfo, infoWidth), pal.muted, color)}` : label);
+
+  const progressWidth = Math.min(24, Math.floor(inner / 3));
+  const detail = f.paint(f.truncate(d.detail, inner - progressWidth - 2), pal.muted, color);
+  const progress = f.rampBar(d.pct / 100, { cells: progressWidth, ascii, pal, color });
+  addRow(`${f.pad(detail, inner - progressWidth - 2)}  ${progress}`);
 
   // fmt(), not a template literal: tok_s arrives with float noise that would
   // otherwise print as "41.200000000000004".
@@ -122,8 +118,7 @@ function panel(entry, { iw, pal, color, tick, mascotOn, ascii }) {
   if (d.gpus.length) {
     // The consolidated GPU/VRAM/Temp/Power cards would only repeat what the
     // rows below say per slot, so Speed pairs with PCIe and CPU with Disk.
-    lines.push(metricRow(speedCell, pcieCell, iw, pal, color));
-    const nameW = Math.min(24, Math.max(10, iw - 58));
+    addRow(metricRow(speedCell, pcieCell, cellW));
     const parts = d.gpus.map((g) => ({
       g,
       util: g.util == null ? "–" : f.truncate(`${f.fmt(g.util)}%`, 5),
@@ -132,32 +127,32 @@ function panel(entry, { iw, pal, color, tick, mascotOn, ascii }) {
       power: g.power == null ? "–" : `${f.fmt(g.power)} W`,
       pcie: g.pcieGen ? ` · Gen${g.pcieGen}${g.pcieWidth ? ` x${g.pcieWidth}` : ""}` : "",
     }));
-    // The bar gets whatever the value text does not need: a fixed reservation
-    // let the greedy bar push the power/PCIe tail past the inner width, and
-    // row()'s truncate cut it away at every terminal size.
+    // Size the name and bar after reserving room for the GPU readings.
     const labelW = Math.max(...parts.map((p) => `GPU ${p.g.index}`.length));
     const valW = Math.max(...parts.map((p) => f.width(`${p.util} · ${p.vram} · ${p.temp} · ${p.power}${p.pcie}`)));
-    const barW = Math.max(6, iw - 4 - 8 - labelW - nameW - valW); // four double-spaces
+    const budget = iw - 4 - 8 - labelW - valW; // four double-spaces
+    const nameW = Math.max(10, Math.min(24, iw - 58, budget - 6));
+    const barW = Math.max(6, budget - nameW);
     for (const p of parts) {
-      lines.push(row(`  ${f.paint(`GPU ${p.g.index}`, pal.muted, color)}  `
+      addRow(`  ${f.paint(f.pad(`GPU ${p.g.index}`, labelW), pal.muted, color)}  `
         + `${f.pad(f.truncate(shortGpuName(p.g.name), nameW), nameW)}  `
         + f.rampBar(p.g.util == null ? 0 : p.g.util / 100, { cells: barW, ascii, pal, color })
-        + `  ${f.bold(p.util, color)} · ${p.vram} · ${p.temp} · ${p.power}${p.pcie}`, iw, pal, color));
+        + `  ${f.bold(p.util, color)} · ${p.vram} · ${p.temp} · ${p.power}${p.pcie}`);
     }
-    lines.push(metricRow(cpuCell, diskCell, iw, pal, color));
+    addRow(metricRow(cpuCell, diskCell, cellW));
   } else {
-    lines.push(metricRow(speedCell, metricCell("GPU", d.gpu, "%", d.history.gpu_util, 100, pal, color, ascii, cellW), iw, pal, color));
-    lines.push(metricRow(
+    addRow(metricRow(speedCell, metricCell("GPU", d.gpu, "%", d.history.gpu_util, 100, pal, color, ascii, cellW), cellW));
+    addRow(metricRow(
       metricCell("VRAM", d.vramUsed, d.vramTotal ? `/ ${d.vramTotal} GB` : "GB", d.history.gpu_mem_used, d.vramTotal ? Number(d.vramTotal) * 1073741824 : undefined, pal, color, ascii, cellW),
       metricCell("Temp", d.temp, "°C", d.history.gpu_temp, 90, pal, color, ascii, cellW),
-      iw, pal, color,
+      cellW,
     ));
-    lines.push(metricRow(
+    addRow(metricRow(
       metricCell("Power", d.power, "W", d.history.gpu_power, d.powerLimit ? Number(d.powerLimit) : undefined, pal, color, ascii, cellW),
       pcieCell,
-      iw, pal, color,
+      cellW,
     ));
-    lines.push(metricRow(cpuCell, diskCell, iw, pal, color));
+    addRow(metricRow(cpuCell, diskCell, cellW));
   }
 
   const ctxPct = `${Math.round(d.ctxFrac * 100)}%`;
@@ -166,18 +161,18 @@ function panel(entry, { iw, pal, color, tick, mascotOn, ascii }) {
   // silently cut by row() at every width.
   const ctxTail = Math.min(22, Math.max(10, iw - 34));
   const ctxBar = f.rampBar(d.ctxFrac, { cells: Math.max(4, iw - 19 - ctxTail), ascii, pal, color });
-  lines.push(row(`  Ctx  ${f.bold(f.pad(ctxPct, 4), color)} ${ctxBar}  ${f.truncate(`${f.kfmt(d.ctxUsed)} / ${f.ctxfmt(d.ctxMax)}`, ctxTail)}`, iw, pal, color));
+  addRow(`  Ctx  ${f.bold(f.pad(ctxPct, 4), color)} ${ctxBar}  ${f.truncate(`${f.kfmt(d.ctxUsed)} / ${f.ctxfmt(d.ctxMax)}`, ctxTail)}`);
 
   // "  Cache " (8) + cache + two spaces + "RAM " (4) + ram + space + bar = iw-4.
   const budget = iw - 19;
   const ramBar = Math.min(10, Math.max(4, budget - 42));
   const cacheW = Math.min(26, Math.max(6, budget - 16 - ramBar));
   const ramW = Math.min(16, Math.max(6, budget - cacheW - ramBar));
-  lines.push(row(`  ${f.paint("Cache", pal.muted, color)} ${f.pad(f.truncate(d.cache, cacheW), cacheW)}  `
-    + `${f.paint("RAM", pal.muted, color)} ${f.pad(f.truncate(d.ram, ramW), ramW)} ${f.rampBar(d.ramFrac, { cells: ramBar, ascii, pal, color })}`, iw, pal, color));
+  addRow(`  ${f.paint("Cache", pal.muted, color)} ${f.pad(f.truncate(d.cache, cacheW), cacheW)}  `
+    + `${f.paint("RAM", pal.muted, color)} ${f.pad(f.truncate(d.ram, ramW), ramW)} ${f.rampBar(d.ramFrac, { cells: ramBar, ascii, pal, color })}`);
 
-  lines.push(row(`  ${f.paint("Last ", pal.muted, color)}${f.truncate(d.lastRequest || "no requests yet", iw - 11)}`, iw, pal, color));
-  lines.push(bottom(iw, pal, color));
+  addRow(`  ${f.paint("Last ", pal.muted, color)}${f.truncate(d.lastRequest || "no requests yet", iw - 11)}`);
+  lines.push(bottom(panelWidth, pal, color));
   return lines;
 }
 
@@ -202,33 +197,34 @@ function stripLine(entry, { iw, pal, color, tick, mascotOn, ascii }) {
   return f.truncate(line, iw);
 }
 
-function header({ entries, theme, color, pal, tick, configSource, refreshMs, iw }) {
+function header({ entries, theme, color, pal, tick, configSource, refreshMs, iw, now }) {
+  const clock = [now.getHours(), now.getMinutes(), now.getSeconds()]
+    .map((value) => String(value).padStart(2, "0")).join(":");
+  if (iw <= clock.length + 2) return f.paint(clock.slice(0, iw).padStart(iw), pal.accent, color);
+
   const servers = entries.length;
   const mark = f.paint(mascot.burst(tick), pal.accent, color);
-  return f.truncate(`${mark} ${f.bold("Strata CLI", color)}  ·  ${servers} server${servers === 1 ? "" : "s"}`
+  const summary = `${mark} ${f.bold("Strata CLI", color)}  ·  ${servers} server${servers === 1 ? "" : "s"}`
     + `  ·  refresh ${(refreshMs / 1000).toFixed(1)}s  ·  theme ${theme}`
-    + `  ·  ${f.paint(configSource, pal.muted, color)}`, iw);
+    + `  ·  ${f.paint(configSource, pal.muted, color)}`;
+  const summaryWidth = iw - clock.length - 2;
+  return `${f.pad(f.truncate(summary, summaryWidth), summaryWidth)}  ${f.paint(clock, pal.accent, color)}`;
 }
 
 const HELP = "q quit · space refresh · c compact · d theme · m mascot · 1-9 focus · ↑/↓ select";
 
 function render(options) {
-  const { entries, width = 80, height = 24, theme = "dark", color = true, ascii = false } = options;
+  const { entries, width: iw = 80, height = 24, theme = "dark", color = true, ascii = false, now = new Date() } = options;
   const pal = f.PALETTES[theme] || f.PALETTES.dark;
-  // 40 rather than 48: a 40-column console is real (the kernel console is
-  // 80x50, but tmux panes and small terminals are not), and every row now sums
-  // to iw-4 instead of clamping up and overflowing.
-  const iw = Math.max(40, width);
   const tick = options.tick ?? 0;
   const mascotOn = options.mascot !== false;
-  const lines = [];
+  const warnings = options.warnings || [];
+  const lines = [header({ entries, theme, color, pal, tick, configSource: options.configSource || "defaults", refreshMs: options.refreshMs || 1000, iw, now })];
 
-  for (const w of options.warnings || []) lines.push(f.paint(`! ${w}`, pal.warn, color));
-  lines.push(header({ entries, theme, color, pal, tick, iw, configSource: options.configSource || "defaults", refreshMs: options.refreshMs || 1000 }));
+  for (const w of warnings) lines.push(f.paint(f.truncate(`! ${w}`, iw), pal.warn, color));
 
-  // Compact per server whenever the expanded panels would not fit the screen.
-  const wanted = entries.reduce((h, e) => h + panelRows(e.payload, mascotOn), 0) + 2 + (options.warnings || []).length;
-  const compactAll = options.compact || wanted > height;
+  const wanted = entries.reduce((h, e) => h + panelRows(e.payload), 0) + 2 + warnings.length;
+  const compactAll = options.compact || iw < MIN_PANEL_WIDTH || wanted > height;
   for (const entry of entries) {
     if (compactAll) lines.push(stripLine(entry, { iw, pal, color, tick, mascotOn, ascii }));
     else lines.push(...panel(entry, { iw, pal, color, tick, mascotOn, ascii }));

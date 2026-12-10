@@ -378,9 +378,22 @@ for (let i = 0; i < colored.length; i++) {
   assert.equal(f.width(colored[i]), f.width(lines[i]), `line ${i} keeps its width with color on`);
 }
 
-// A narrow terminal still renders (min inner width is enforced, not crashed).
-const narrow = render({ entries, width: 40, height: 40, theme: "dark", color: false, compact: true, tick: 0 });
-assert.ok(narrow.length > 0 && narrow.every((l) => f.width(l) <= 48), "narrow terminal clamps gracefully");
+const narrow = render({ entries, width: 30, height: 40, color: false });
+assert.equal(narrow.length, entries.length + 2, "very narrow terminals use compact mode");
+assert.ok(narrow.every((l) => f.width(l) <= 30), "compact frame fits a narrow terminal");
+
+// The local clock remains at the right edge even when the summary is clipped
+// or there are config warnings.
+for (const width of [30, 40, 80, 100]) {
+  const options = { entries, width, ascii: true, color: "16", warnings: ["example warning"] };
+  const now = new Date(2026, 0, 1, 7, 8, 9);
+  const [first, warning] = render({ ...options, now });
+  assert.equal(f.width(first), width, "clock ends at the last column");
+  assert.ok(f.stripAnsi(first).endsWith("07:08:09"), "header renders local time");
+  assert.ok(f.stripAnsi(warning).startsWith("! "), "warning appears below the header");
+  now.setSeconds(10);
+  assert.ok(f.stripAnsi(render({ ...options, now })[0]).endsWith("07:08:10"), "next redraw updates the time");
+}
 
 // ---- multi-GPU (issue #4) ----
 // Mirrors the verified live payload: Tesla P40 + RTX 4070, aggregate fields
@@ -428,39 +441,51 @@ const pciePanel = render({ entries: [{ server: servers[0], payload: withPcie }],
 assert.ok(pciePanel.some((l) => l.includes("Gen4 x16")), "per-GPU PCIe renders when the payload carries it");
 assert.ok(pciePanel.some((l) => l.includes("Gen4 x8")), "second GPU gets its own PCIe slot");
 assert.ok(pciePanel.every((l) => f.width(l) <= 100), "per-GPU PCIe lines still fit");
-assert.equal(panelRows(ok(multi)), 18, "2-GPU panel is 16 + N rows");
+assert.equal(panelRows(ok(multi)), 12, "2-GPU panel fits in the same rows as a single-GPU panel");
 assert.equal(gpuPanel.length, panelRows(ok(multi)) + 2, "drawn frame = header + panel + help");
 assert.equal(panelRows(ok(metrics)), PANEL_ROWS, "single-GPU panel keeps PANEL_ROWS");
 
-// The taller panel collapses earlier: 3 GPUs needs 19 rows + header + help.
+// Each additional GPU adds one row.
 const three = ok({ ...multi, hardware: { ...multi.hardware,
   gpus: multi.hardware.gpus.concat({ index: 2, name: "Tesla P100", util: null, mem_used: null, mem_total: null, temp: null, power: null }) } });
-assert.equal(panelRows(three), 19, "3-GPU panel height");
+assert.equal(panelRows(three), 13, "3-GPU panel height");
 const tight = render({ entries: [{ server: servers[0], payload: three }, { server: servers[1], payload: three }],
   width: 100, height: 17, theme: "dark", color: false, tick: 0 });
 assert.equal(tight.length, 4, "auto-compact when the GPU rows would overflow");
 const threePanel = render({ entries: [{ server: servers[0], payload: three }], width: 100, height: 40, theme: "dark", color: false, tick: 0 });
 assert.ok(threePanel.some((l) => l.includes("GPU 2") && l.includes("–")), "missing per-GPU fields render as dashes");
 
+const threeServers = [...entries, { server: { ...servers[0], name: "Lab" }, payload: ok(multi) }];
+for (const width of [80, 100]) {
+  const options = { entries: threeServers, width, color: false };
+  const full = render({ ...options, height: 38 });
+  assert.equal(full.length, 38, "three full cards fit in 38 rows");
+  assert.equal(full.filter((line) => line.startsWith("╭")).length, 3, "all three servers stay expanded");
+  assert.ok(full.some((line) => line.includes("GPU 1") && line.includes("RTX 4070")));
+  assert.ok(full.every((line) => f.width(line) <= width), "all three cards fit the terminal width");
+  assert.equal(render({ ...options, height: 37 }).length, 5, "three cards fall back to strips below 38 rows");
+}
+
 // Check the exact screen-fit boundary, including a single server and warnings.
 for (const payload of [ok(metrics), ok(multi), three]) {
   for (const mascotOn of [true, false]) {
     const one = [{ server: servers[0], payload }];
-    const expected = panelRows(payload, mascotOn) + 2;
-    const options = { entries: one, width: 80, color: false, mascot: mascotOn };
+    const expected = panelRows(payload) + 2;
+    const options = { entries: one, width: 100, color: false, mascot: mascotOn };
     const expanded = render({ ...options, height: expected });
     assert.equal(expanded.length, expected, "panel fits at the exact height boundary");
     assert.ok(expanded.some((l) => l.startsWith("╭")), "boundary retains expanded panel");
-    assert.ok(expanded.every((l) => f.width(l) === 80 || !l.startsWith("│")), "panel borders stay aligned");
-    assert.ok(!expanded.join("\n").includes("undefined"), "extra mascot rows have empty status text");
+    assert.ok(expanded.every((l) => f.width(l) === 100 || !l.startsWith("│")), "panel borders stay aligned");
+    assert.ok(!expanded.join("\n").includes("undefined"), "mascot sidebar is padded below the art");
     const smaller = render({ ...options, height: expected - 1 });
     assert.equal(smaller.length, 3, "one server compacts when its panel is too tall");
     const warned = render({ ...options, height: expected, warnings: ["example warning"] });
     assert.equal(warned.length, 4, "warnings count toward screen height");
-    assert.equal(expanded.some((l) => l.includes("| |_| |")), mascotOn, "mascot toggle controls the bunny");
+    assert.equal(expanded.some((l) => l.includes("| |_| |")), mascotOn, "mascot toggle controls the sidebar bunny");
+    const narrower = render({ ...options, width: 80, height: expected });
+    assert.equal(narrower[1].includes(mascot.inline(derive(payload).state)), mascotOn, "narrow cards use the inline bunny");
   }
 }
-assert.equal(panelRows(ok(metrics), false), 15, "hiding the bunny restores the smaller panel");
 
 // Compact strip carries the GPU count badge.
 const gpuStrip = render({ entries: gpuEntries, width: 100, height: 40, theme: "dark", color: false, compact: true, tick: 0 });
