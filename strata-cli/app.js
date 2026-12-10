@@ -56,10 +56,8 @@ function start(options = {}) {
     // is left below the last line: compact mode and a shrink on resize would
     // otherwise leave the previous taller frame's leftovers on screen. No
     // full-screen clear per frame, so the widget does not flicker while animating.
-    let s = "\x1b[H";
-    for (const line of lines) s += `${line}\x1b[K\n`;
-    s += "\x1b[0J";
-    out.write(s);
+    // A trailing newline would scroll the header away in an exact-height frame.
+    out.write(`\x1b[H${lines.join("\x1b[K\n")}\x1b[K\x1b[0J`);
   }
 
   function focusIndex(i) {
