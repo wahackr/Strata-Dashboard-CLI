@@ -4,7 +4,7 @@
 const { load } = require("./config.js");
 const { Poller } = require("./client.js");
 const { render } = require("./render.js");
-const { colorMode, asciiMode } = require("./format.js");
+const { colorMode, asciiMode, width } = require("./format.js");
 
 const FRAME_MS = 125; // 8 fps animation cadence
 const UP = "\x1b[A";
@@ -41,12 +41,12 @@ function start(options = {}) {
 
   function draw() {
     const height = tty ? (process.stdout.rows || 24) : 24;
-    const width = tty ? (process.stdout.columns || 80) : 80;
+    const cols = tty ? (process.stdout.columns || 80) : 80;
     // The ▸ marker and the header's refresh rate both follow state.focus, so
     // stamp it onto the entries at draw time rather than on every key press.
     entries.forEach((entry, i) => { entry.focused = i === state.focus; });
     const lines = render({
-      entries, width, height, theme: state.theme, color: state.color,
+      entries, width: cols, height, theme: state.theme, color: state.color,
       ascii: state.ascii,
       compact: state.compact, mascot: state.mascot, tick: state.tick,
       configSource: cfg.source, refreshMs: entries[state.focus]?.server.refreshMs ?? cfg.servers[0].refreshMs,
@@ -57,7 +57,22 @@ function start(options = {}) {
     // otherwise leave the previous taller frame's leftovers on screen. No
     // full-screen clear per frame, so the widget does not flicker while animating.
     // A trailing newline would scroll the header away in an exact-height frame.
-    out.write(`\x1b[H${lines.join("\x1b[K\n")}\x1b[K\x1b[0J`);
+    // A full-width line leaves the cursor on the last column (wrap pending):
+    // \x1b[K from there erases the line's last character (the clock's final
+    // digit), so full lines move with \r\n only. Short lines need \x1b[K to
+    // clear the previous frame's tail, then \r\n to start the next row at
+    // column 0. The last line uses the same rule, with \x1b[0J clearing
+    // whatever is below it.
+    let frame = "\x1b[H";
+    lines.forEach((line, i) => {
+      frame += line;
+      if (i < lines.length - 1) {
+        frame += width(line) >= cols ? "\r\n" : "\x1b[K\r\n";
+      } else {
+        frame += width(line) >= cols ? "\n\x1b[0J" : "\x1b[K\x1b[0J";
+      }
+    });
+    out.write(frame);
   }
 
   function focusIndex(i) {
