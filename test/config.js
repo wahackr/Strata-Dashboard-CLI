@@ -142,6 +142,10 @@ try {
   assert.ok(frames.join("").includes("Cli"), "the frame shows the CLI server");
   assert.ok(frames[0].endsWith("\x1b[0J"), "a frame erases the leftover rows below it");
   assert.ok(frames[0].includes("\x1b[H"), "a frame starts at the top-left instead of clearing the screen");
+  // Full-width lines move with \r\n: \x1b[K from the last column would
+  // erase the last character, dropping the clock's final digit.
+  assert.ok(frames[0].includes("\r\n"), "a full-width line resets the column before the next row");
+  assert.ok(!frames[0].includes("\x1b[K\n"), "no erase-from-last-column follows a full-width line");
   handle.stop();
 } finally {
   process.exit = realExit;
